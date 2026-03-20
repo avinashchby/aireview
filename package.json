@@ -1,5 +1,5 @@
 {
-  "name": "aireview",
+  "name": "@avinashchby/aireview",
   "version": "0.1.0",
   "description": "Catch what your AI missed -- static analysis for LLM-generated code",
   "author": "Avinash Chaubey",
@@ -47,11 +47,11 @@
     "chalk": "^5.4.1",
     "commander": "^12.1.0",
     "fast-glob": "^3.3.3",
-    "ignore": "^7.0.3"
+    "ignore": "^7.0.3",
+    "typescript": "^5.7.3"
   },
   "devDependencies": {
     "@types/node": "^22.13.14",
-    "typescript": "^5.7.3",
     "vitest": "^3.0.9"
   }
 }
