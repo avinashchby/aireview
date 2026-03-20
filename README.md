@@ -1,26 +1,83 @@
 # aireview
 
-**Catch what your AI missed.** Static analysis for LLM-generated code -- no API keys, no cloud, no cost.
+Catch what your AI missed — static analysis for LLM-generated code.
 
-[![npm version](https://img.shields.io/npm/v/aireview.svg)](https://www.npmjs.com/package/aireview)
-[![license](https://img.shields.io/npm/l/aireview.svg)](https://github.com/avinashchaubey/aireview/blob/main/LICENSE)
-[![node](https://img.shields.io/node/v/aireview.svg)](https://nodejs.org)
+## Quick Start
 
 ```bash
-npx aireview .
+npx @avinashchby/aireview
 ```
 
+## What It Does
+
+LLMs routinely generate code that looks plausible but contains subtle defects: packages that don't exist on npm or PyPI, methods that were never part of any API, stub functions silently returning `null`, and hardcoded secrets that slip past review. `aireview` scans JavaScript, TypeScript, and Python files with a rule engine tuned specifically for these failure modes — no API keys, no cloud, no cost. It reports findings with file and line precision and assigns each file a confidence score so you can triage at a glance. Runs in milliseconds via pure AST parsing and pattern matching, fully offline.
+
+## Features
+
+- **Phantom import detection** — flags packages absent from `package.json`, `requirements.txt`, or `pyproject.toml`, and errors on known hallucinated package names (e.g. `react-query`, `pandas_profiling`) with correct-name hints
+- **Hallucinated API detection** — catches calls to methods that do not exist (`fs.readFileAsync`, `Math.clamp`, `array.flatten`, `pd.read_yaml`, `dict.has_key`, 30+ entries)
+- **Placeholder code detection** — finds empty function bodies, `NotImplementedError` / "Not implemented" throws, TODO/FIXME/HACK/XXX comments, and elided `// ...` stubs
+- **Confidence-pattern detection** — surfaces LLM hedging comments ("this should work", "adjust as needed"), generic parameter names, magic numbers, and inconsistent quote styles
+- **Security anti-pattern detection** — flags `eval()`, `new Function()`, `innerHTML` assignment, SQL string concatenation, hardcoded secrets/tokens, disabled TLS verification (`rejectUnauthorized: false`, `verify=False`), and `shell=True`
+- **Type-safety and error-handling rules** — catches `any` overuse, `@ts-ignore`, empty catch blocks, catch-only-log patterns, and bare `except:`
+- **Git diff mode** — scan only staged changes or a specific commit range with `--diff`
+- **CI integration** — emits GitHub Actions inline annotations and exits non-zero on errors with `--ci`
+
+## Usage
+
+Scan the current directory:
+
+```bash
+npx @avinashchby/aireview
 ```
-src/api.ts (confidence: 42%)
-  ✗ 3:1   'openai-functions' is a commonly hallucinated package  [phantom-imports]
+
+Scan specific paths:
+
+```bash
+npx @avinashchby/aireview src/ lib/utils.ts
+```
+
+Scan only staged git changes (useful in a pre-commit hook):
+
+```bash
+npx @avinashchby/aireview --diff
+```
+
+Scan changes relative to a branch in CI, emit GitHub Actions annotations, and exit 1 on errors:
+
+```bash
+npx @avinashchby/aireview --diff origin/main --ci
+```
+
+Output machine-readable JSON and filter to errors only:
+
+```bash
+npx @avinashchby/aireview --format json --severity error
+```
+
+Auto-fix issues where a safe replacement is known, skipping specific rules:
+
+```bash
+npx @avinashchby/aireview --fix --ignore phantom-imports,confidence-patterns
+```
+
+## Example Output
+
+```
+src/api/client.ts (confidence: 42%)
+
+  ✗ 3:1   'openai-functions' is a commonly hallucinated package — it likely does not exist  [phantom-imports]
     | import { createFunction } from 'openai-functions';
+    Use the 'openai' package — functions API is built in.
 
   ✗ 14:5  'fs.readFileAsync' does not exist  [hallucinated-apis]
     | const data = await fs.readFileAsync('config.json');
+    Use 'fs.promises.readFile'
     Fix: Use 'fs.promises.readFile'
 
   ✗ 22:0  eval() is a code injection vector  [security-antipatterns]
     | const result = eval(userInput);
+    eval() executes arbitrary strings as code, enabling injection attacks.
 
   ⚠ 28:1  Hedging comment: "adjust as needed"  [confidence-patterns]
     | // adjust as needed for your use case
@@ -28,61 +85,14 @@ src/api.ts (confidence: 42%)
 ---
 Scanned 12 files in 38ms
 Found 3 errors, 1 warning
+
+Confidence scores:
+  src/api/client.ts: 42%
 ```
-
-## Why this exists
-
-LLMs write confident-looking code that compiles, passes a glance review, and breaks in production. The failure modes are predictable:
-
-- **Phantom imports** -- packages that sound right but don't exist on npm/PyPI
-- **Hallucinated APIs** -- `fs.readFileAsync()`, `array.flatten()`, `dict.has_key()` -- methods that were never real or were removed years ago
-- **Placeholder stubs** -- empty function bodies, `// TODO` comments, `throw new Error("Not implemented")` hidden behind working-looking signatures
-- **Security holes** -- `eval()`, SQL string concatenation, hardcoded API keys -- patterns LLMs reproduce from training data without understanding the risk
-- **Swallowed errors** -- `catch(e) {}`, bare `except:`, `.catch(() => {})` -- silent failure modes that make debugging impossible
-
-These patterns are hard to catch in code review because they look intentional. `aireview` knows the specific shapes of LLM mistakes and flags them before they ship.
-
-**Zero API calls.** Pure AST parsing and pattern matching. Runs in milliseconds, works offline, costs nothing.
-
-## Install
-
-```bash
-npx aireview .              # run without installing
-npm install -g aireview     # or install globally
-```
-
-Requires Node.js >= 18.
-
-## Usage
-
-```bash
-aireview .                              # scan current directory
-aireview src/api.ts                     # scan a specific file
-aireview src/ lib/                      # scan multiple paths
-aireview --diff                         # scan staged git changes
-aireview --diff HEAD~1                  # scan last commit
-aireview --ci                           # CI mode: exit 1 if errors found
-aireview --format json                  # JSON output for tooling
-aireview --fix                          # auto-fix safe issues
-aireview --severity error               # only errors, skip warnings/info
-aireview --ignore phantom-imports       # skip specific rules
-```
-
-## Detection rules
-
-| Rule | Catches | Severity |
-|------|---------|----------|
-| `phantom-imports` | Imports of packages not in your dependency file, known hallucinated package names | warning/error |
-| `hallucinated-apis` | `fs.readFileAsync()`, `array.flatten()`, `new Buffer()`, `dict.has_key()`, 30+ more | error |
-| `placeholder-code` | TODO/FIXME, empty functions, `NotImplementedError`, `// ...` elisions | warning/error |
-| `confidence-patterns` | Generic variable names (`data`, `result`, `temp`), hedging comments, inconsistent style | info/warning |
-| `security-antipatterns` | `eval()`, `new Function()`, SQL injection, hardcoded secrets, disabled TLS | error |
-| `type-safety` | `any` overuse, `as any` casts, `@ts-ignore`, `@ts-nocheck`, loose equality | warning/error |
-| `error-handling` | Empty catch blocks, catch-only-logs, bare `except:`, missing `.catch()` | error/warning |
 
 ## Configuration
 
-Create `.aireviewrc.json` in your project root:
+Create `.aireviewrc.json` in your project root, or add an `"aireview"` key to `package.json`:
 
 ```json
 {
@@ -95,11 +105,11 @@ Create `.aireviewrc.json` in your project root:
     "type-safety": "warn",
     "error-handling": "error"
   },
-  "ignore": ["*.test.ts", "*.spec.js"]
+  "ignore": ["confidence-patterns"]
 }
 ```
 
-Or add an `"aireview"` key to your `package.json`.
+Available rule IDs: `phantom-imports`, `hallucinated-apis`, `placeholder-code`, `confidence-patterns`, `security-antipatterns`, `type-safety`, `error-handling`.
 
 ## GitHub Actions
 
@@ -120,37 +130,20 @@ jobs:
           node-version: '20'
 
       - name: Run aireview
-        run: npx aireview --diff origin/main --ci
+        run: npx @avinashchby/aireview --diff origin/main --ci
 ```
 
-Findings appear as inline annotations on the PR diff. Use `--format json` to pipe into other tools.
+Findings appear as inline annotations on the PR diff.
 
-## Programmatic API
+## Installation
 
-```typescript
-import { scan } from 'aireview';
-
-const result = await scan({
-  paths: ['src/'],
-  severity: 'warning',
-  ignore: ['confidence-patterns'],
-});
-
-for (const file of result.files) {
-  console.log(`${file.filePath}: ${file.confidenceScore}% confidence`);
-  for (const finding of file.findings) {
-    console.log(`  ${finding.line}:${finding.column} ${finding.message}`);
-  }
-}
+```bash
+npm install -g @avinashchby/aireview
+# or
+npx @avinashchby/aireview
 ```
 
-## Supported languages
-
-- JavaScript (`.js`, `.jsx`) -- TypeScript compiler API
-- TypeScript (`.ts`, `.tsx`) -- TypeScript compiler API
-- Python (`.py`) -- regex-based parser (no native dependencies)
-
-Designed for extensibility. Add a language by implementing a parser that returns `ParserResult` and registering rules.
+Requires Node.js >= 18.
 
 ## License
 
