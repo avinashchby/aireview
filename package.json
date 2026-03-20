@@ -1,6 +1,6 @@
 {
   "name": "@avinashchby/aireview",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Catch what your AI missed -- static analysis for LLM-generated code",
   "author": "Avinash Chaubey",
   "repository": {
